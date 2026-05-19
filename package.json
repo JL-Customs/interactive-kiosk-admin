@@ -1,6 +1,6 @@
 {
   "name": "interactive-kiosk-admin",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Admin interface for JL Customs interactive kiosk",
   "main": "main.js",
   "scripts": {
