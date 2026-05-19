@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>JL Customs - Admin Dashboard</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="container">
+    <!-- <header>
+      <h1>Admin Dashboard</h1> 
+    </header> -->
+
+    <nav class="navbar">
+      <button class="nav-btn active" data-section="dashboard">Dashboard</button>
+      <button class="nav-btn" data-section="manage">Manage Gallery</button>
+      <button class="nav-btn" data-section="csv">Manage Data</button>
+      <button class="nav-btn" data-section="parts">Parts Library</button>
+      <button class="nav-btn" data-section="settings">Settings</button>
+    </nav>
+
+    <main id="content">
+      <!-- Dashboard Section -->
+      <section id="dashboard" class="section active">
+        <h2>Dashboard</h2>
+        <div class="stats">
+          <div class="stat-card">
+            <h3>Total Photos</h3>
+            <p id="photo-count" class="stat-number">0</p>
+          </div>
+          <div class="stat-card">
+            <h3>Server Status</h3>
+            <p id="server-status" class="stat-number status-connecting">Connecting...</p>
+          </div>
+          <div class="stat-card">
+            <h3>Gallery Status</h3>
+            <p id="gallery-status" class="stat-number status-online">Online</p>
+          </div>
+          <div class="stat-card">
+            <h3>CSVs Loaded</h3>
+            <p id="csv-count" class="stat-number">0</p>
+          </div>
+        </div>
+        <button class="btn btn-primary" id="refresh-btn">Refresh Data</button>
+      </section>
+
+      <!-- Manage Section -->
+      <section id="manage" class="section">
+        <h2>Manage Gallery</h2>
+        <div class="upload-area" id="upload-area">
+          <p>Drag and drop photos here, or click to select</p>
+          <!-- <p style="font-size:0.8rem;color:#888;margin-top:4px;">Images are added to the gallery &mdash; CSV files update estimate options</p> -->
+          <input type="file" id="file-input" multiple accept="image/*,.csv,text/csv" style="display: none;">
+        </div>
+        <div id="selected-files" class="selected-files" aria-live="polite">
+          <p id="selected-files-summary" class="selected-files-summary">No files selected yet.</p>
+          <ul id="selected-files-list" class="selected-files-list"></ul>
+        </div>
+        <div id="upload-progress"></div>
+        <div class="manage-controls">
+          <button class="btn btn-primary" id="upload-btn">Upload Selected</button>
+          <button class="btn btn-primary" id="select-all-btn">Select All</button>
+          <button class="btn btn-danger" id="delete-selected-btn" disabled>Delete Selected</button>
+          <button class="btn btn-primary" id="update-order-btn" disabled>Update Order</button>
+        </div>
+        <table class="photo-table" id="photo-table">
+          <thead>
+            <tr>
+              <th><input type="checkbox" id="select-all-checkbox"></th>
+              <th>Preview</th>
+              <th>Name</th>
+              <th>Size</th>
+              <th>Uploaded</th>
+              <th>Active</th>
+              <th>Order</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="photo-list">
+            <tr><td colspan="8" style="text-align: center; padding: 2rem;">No photos available</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- Settings Section -->
+      <section id="settings" class="section">
+        <h2>Settings</h2>
+        <div class="settings-form">
+          <div class="form-group">
+            <label for="server-url">Server URL:</label>
+            <input type="text" id="server-url" placeholder="https://interactive-monitor-thing.onrender.com" />
+          </div>
+          <div class="form-group">
+            <label for="rotation-interval">Photo Rotation Interval (seconds):</label>
+            <input type="number" id="rotation-interval" value="5" min="1" />
+          </div>
+          <button class="btn btn-primary" id="save-settings-btn">Save Settings</button>
+        </div>
+      </section>
+      <!-- Parts Library Section -->
+      <section id="parts" class="section">
+        <h2>Parts Library</h2>
+        <div class="parts-controls">
+          <input type="text" id="parts-search" class="parts-search-input" placeholder="Search items or categories...">
+          <select id="parts-company-filter" class="parts-company-select">
+            <option value="">All Companies</option>
+          </select>
+        </div>
+        <div class="parts-stats" id="parts-stats"></div>
+        <table class="photo-table parts-table" id="parts-table">
+          <thead>
+            <tr>
+              <th class="sortable" data-col="company">Company <span class="sort-arrow"></span></th>
+              <th class="sortable" data-col="category">Category <span class="sort-arrow"></span></th>
+              <th class="sortable" data-col="label">Item <span class="sort-arrow"></span></th>
+              <th class="sortable" data-col="price">Price <span class="sort-arrow"></span></th>
+              <th>Requires</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="parts-tbody">
+            <tr><td colspan="6" style="text-align:center;padding:2rem;color:#999;">Loading parts...</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- Estimate Options Section -->
+      <section id="csv" class="section">
+        <h2>Estimate Options</h2>
+        <div class="csv-manager">
+
+          <!-- Left: company list -->
+          <div class="company-panel">
+            <div class="company-panel-header">Companies</div>
+            <div class="company-list" id="company-list">
+              <p class="company-empty">No companies yet.</p>
+            </div>
+            <button class="btn btn-primary company-add-btn" id="add-company-btn">+ Add Company</button>
+          </div>
+
+          <!-- Right: editor -->
+          <div class="company-editor">
+            <div class="csv-drop-zone" id="csv-upload-area">
+              <p>Drop CSV files here or click to import</p>
+              <p style="font-size:0.8rem;color:#aaa;margin-top:4px;">Format: Category, Item, Price, Requires &dash; filename becomes the company name</p>
+              <input type="file" id="csv-file-input" accept=".csv,text/csv" multiple style="display:none;">
+            </div>
+            <table class="photo-table" id="options-table" style="margin-top:1rem;">
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Price ($)</th>
+                  <th>Requires (pipe-separated)</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="options-tbody">
+                <tr><td colspan="4" style="text-align:center;padding:1.5rem;color:#999;">Select a company to edit its options.</td></tr>
+              </tbody>
+            </table>
+            <div class="editor-actions">
+              <button class="btn btn-primary" id="add-option-btn">+ Add Category</button>
+              <button class="btn btn-primary" id="save-options-btn">Save &amp; Push to Server</button>
+              <button class="btn csv-export-btn" id="export-csv-btn">Export CSV</button>
+            </div>
+            <p id="options-status" style="margin-top:0.5rem;font-size:0.85rem;color:#666;min-height:1.2em;"></p>
+          </div>
+
+        </div>
+      </section>
+    </main>
+
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
