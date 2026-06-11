@@ -14,6 +14,7 @@
 
     <nav class="navbar">
       <button class="nav-btn active" data-section="dashboard">Dashboard</button>
+      <button class="nav-btn" data-section="leads">Leads</button>
       <button class="nav-btn" data-section="manage">Manage Gallery</button>
       <button class="nav-btn" data-section="csv">Manage Data</button>
       <button class="nav-btn" data-section="parts">Parts Library</button>
@@ -43,6 +44,31 @@
           </div>
         </div>
         <button class="btn btn-primary" id="refresh-btn">Refresh Data</button>
+      </section>
+
+      <!-- Leads Section -->
+      <section id="leads" class="section">
+        <h2>Customer Leads</h2>
+        <div class="manage-controls" style="margin-bottom: 1rem;">
+          <button class="btn btn-primary" id="refresh-leads-btn">Refresh</button>
+          <button class="btn btn-danger" id="clear-leads-btn">Clear All</button>
+        </div>
+        <table class="photo-table" id="leads-table">
+          <thead>
+            <tr>
+              <th>Date &amp; Time</th>
+              <th>Name</th>
+              <th>Phone</th>
+              <th>Email</th>
+              <th>Source</th>
+              <th>Est. Total</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="leads-tbody">
+            <tr><td colspan="7" style="text-align:center;padding:2rem;color:#999;">No leads yet.</td></tr>
+          </tbody>
+        </table>
       </section>
 
       <!-- Manage Section -->
@@ -116,6 +142,7 @@
               <th class="sortable" data-col="label">Item <span class="sort-arrow"></span></th>
               <th class="sortable" data-col="price">Price <span class="sort-arrow"></span></th>
               <th>Requires</th>
+              <th class="sortable" data-col="partNumber">Part # <span class="sort-arrow"></span></th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -143,7 +170,7 @@
           <div class="company-editor">
             <div class="csv-drop-zone" id="csv-upload-area">
               <p>Drop CSV files here or click to import</p>
-              <p style="font-size:0.8rem;color:#aaa;margin-top:4px;">Format: Category, Item, Price, Requires &dash; filename becomes the company name</p>
+              <p style="font-size:0.8rem;color:#aaa;margin-top:4px;">Format: Category, Item, Price, Requires, Part Number &dash; filename becomes the company name</p>
               <input type="file" id="csv-file-input" accept=".csv,text/csv" multiple style="display:none;">
             </div>
             <table class="photo-table" id="options-table" style="margin-top:1rem;">
@@ -152,6 +179,7 @@
                   <th>Item</th>
                   <th>Price ($)</th>
                   <th>Requires (pipe-separated)</th>
+                  <th>Part #</th>
                   <th>Actions</th>
                 </tr>
               </thead>

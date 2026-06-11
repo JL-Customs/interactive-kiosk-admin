@@ -22,6 +22,7 @@ document.addEventListener('DOMContentLoaded', () => {
   localStorage.setItem('serverUrl', DEFAULT_SERVER_URL);
   serverUrl = DEFAULT_SERVER_URL;
   setupNavigation();
+  setupLeads();
   setupUploadArea();
   setupSettings();
   setupCsvTab();
@@ -54,6 +55,7 @@ function setupNavigation() {
         section.classList.add('active');
       }
       if (sectionId === 'parts') renderPartsLibrary();
+      if (sectionId === 'leads') loadLeadsFromServer();
     });
   });
 }
@@ -694,6 +696,7 @@ function setupCsvTab() {
 
 // Parse CSV text into [{ category, items }]
 // Supports:
+//   5 col: "Category, Item, Price, Requires, Part Number"
 //   4 col: "Category, Item, Price, Requires"  (Requires = pipe-separated item labels)
 //   3 col: "Category, Item, Price"
 //   2 col: "Item, Price"  (legacy → "General" category)
@@ -708,14 +711,15 @@ function parseCsvText(text) {
       const category = parts[0].trim().replace(/^"|"$/g, '');
       if (category.toLowerCase() === 'category') continue; // skip header
 
-      let label, price, requires = [];
+      let label, price, requires = [], partNumber = '';
 
       if (parts.length >= 4) {
-        // 4-col: Category, Item, Price, Requires
+        // 4+ col: Category, Item, Price, Requires[, Part Number]
         label = parts[1].trim().replace(/^"|"$/g, '');
         price = parseFloat(parts[2].replace(/[^0-9.]/g, ''));
         const req = parts[3].trim().replace(/^"|"$/g, '');
         requires = req ? req.split('|').map(r => r.trim()).filter(Boolean) : [];
+        if (parts.length >= 5) partNumber = parts[4].trim().replace(/^"|"$/g, '');
       } else {
         // 3-col: Category, Item, Price
         label = parts[1].trim().replace(/^"|"$/g, '');
@@ -724,13 +728,13 @@ function parseCsvText(text) {
 
       if (!category || !label || isNaN(price)) continue;
       if (!map.has(category)) map.set(category, []);
-      map.get(category).push({ label, price, requires });
+      map.get(category).push({ label, price, requires, partNumber });
     } else if (parts.length === 2) {
       const label = parts[0].trim().replace(/^"|"$/g, '');
       const price = parseFloat(parts[1].replace(/[^0-9.]/g, ''));
       if (!label || isNaN(price)) continue;
       if (!map.has('General')) map.set('General', []);
-      map.get('General').push({ label, price, requires: [] });
+      map.get('General').push({ label, price, requires: [], partNumber: '' });
     }
   }
 
@@ -810,6 +814,10 @@ function syncOptionsFromInputs() {
       estimateOptions[c].items[i].requires = val ? val.split('|').map(r => r.trim()).filter(Boolean) : [];
     }
   });
+  document.querySelectorAll('.opt-partnum-input').forEach(input => {
+    const c = Number(input.dataset.cat), i = Number(input.dataset.item);
+    if (estimateOptions[c]?.items[i]) estimateOptions[c].items[i].partNumber = input.value.trim();
+  });
   document.querySelectorAll('.opt-type-select').forEach(input => {
     const c = Number(input.dataset.cat);
     if (estimateOptions[c]) estimateOptions[c].type = input.value;
@@ -837,6 +845,7 @@ function renderOptionsTable() {
             <option value="single"${catType === 'single' ? ' selected' : ''}>Single</option>
           </select>
         </td>
+        <td></td>
         <td>
           <button class="btn-delete-single" onclick="removeCategory(${catIdx})">Remove Category</button>
         </td>
@@ -849,13 +858,14 @@ function renderOptionsTable() {
           <td><input type="text" class="opt-label-input" data-cat="${catIdx}" data-item="${itemIdx}" value="${escHtml(item.label)}" placeholder="Item name"></td>
           <td><input type="number" class="opt-price-input" data-cat="${catIdx}" data-item="${itemIdx}" value="${item.price}" min="0" step="1"></td>
           <td><input type="text" class="opt-requires-input" data-cat="${catIdx}" data-item="${itemIdx}" value="${escHtml(requiresVal)}" placeholder="Item 1|Item 2"></td>
+          <td><input type="text" class="opt-partnum-input" data-cat="${catIdx}" data-item="${itemIdx}" value="${escHtml(item.partNumber || '')}" placeholder="Part #"></td>
           <td><button class="btn-delete-single" onclick="removeItem(${catIdx},${itemIdx})">Remove</button></td>
         </tr>
       `;
     });
     html += `
       <tr class="category-add-row">
-        <td colspan="4">
+        <td colspan="5">
           <button class="btn btn-primary add-item-btn" onclick="addItem(${catIdx})">+ Add Item</button>
         </td>
       </tr>
@@ -882,7 +892,7 @@ function addCategory() {
 function addItem(catIdx) {
   syncOptionsFromInputs();
   if (estimateOptions[catIdx]) {
-    estimateOptions[catIdx].items.push({ label: '', price: 0 });
+    estimateOptions[catIdx].items.push({ label: '', price: 0, requires: [], partNumber: '' });
     renderOptionsTable();
   }
 }
@@ -1043,10 +1053,11 @@ function exportOptionsCsv() {
       const cat_ = String(cat.category).replace(/"/g, '""');
       const label = String(item.label).replace(/"/g, '""');
       const req = Array.isArray(item.requires) ? item.requires.join('|') : (item.requires || '');
-      rows.push(`"${cat_}","${label}",${item.price},${req}`);
+      const partNum = String(item.partNumber || '').replace(/"/g, '""');
+      rows.push(`"${cat_}","${label}",${item.price},${req},"${partNum}"`);
     });
   });
-  const csv = 'Category,Item,Price,Requires\n' + rows.join('\n');
+  const csv = 'Category,Item,Price,Requires,Part Number\n' + rows.join('\n');
   const blob = new Blob([csv], { type: 'text/csv' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1094,6 +1105,7 @@ function renderPartsLibrary() {
           label: item.label || '',
           price: item.price ?? 0,
           requires: Array.isArray(item.requires) ? item.requires : [],
+          partNumber: item.partNumber || '',
         });
       }
     }
@@ -1110,7 +1122,7 @@ function renderPartsLibrary() {
   // Filter by company and search
   let rows = allRows.filter(row => {
     if (companyFilter && row.company !== companyFilter) return false;
-    if (search && !`${row.company} ${row.category} ${row.label}`.toLowerCase().includes(search)) return false;
+    if (search && !`${row.company} ${row.category} ${row.label} ${row.partNumber}`.toLowerCase().includes(search)) return false;
     return true;
   });
 
@@ -1148,7 +1160,7 @@ function renderPartsLibrary() {
   if (!tbody) return;
 
   if (partsGrouped.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:2rem;color:#999;">${
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:2rem;color:#999;">${
       allRows.length === 0 ? 'No parts loaded. Upload CSVs in Estimate Options.' : 'No items match your search.'
     }</td></tr>`;
     updatePartsSortArrows();
@@ -1170,6 +1182,7 @@ function renderPartsLibrary() {
       <td>${escHtml(group.label)}</td>
       <td class="parts-price-cell">$${partsFormatPrice(first.price)}</td>
       <td class="parts-req-cell">${partsReqTags(first.requires)}</td>
+      <td class="parts-partnum-cell">${escHtml(first.partNumber || '')}</td>
       <td><button class="btn-delete-single parts-edit-btn" onclick="editPartsRow(${idx})">Edit</button></td>
     </tr>`;
   }).join('');
@@ -1182,6 +1195,7 @@ function renderPartsLibrary() {
       tr.querySelector('.parts-cat-cell').textContent = entry.category;
       tr.querySelector('.parts-price-cell').textContent = '$' + partsFormatPrice(entry.price);
       tr.querySelector('.parts-req-cell').innerHTML = partsReqTags(entry.requires);
+      tr.querySelector('.parts-partnum-cell').textContent = entry.partNumber || '';
     });
   });
 
@@ -1224,6 +1238,7 @@ function editPartsRow(groupIdx) {
     <td><input class="parts-edit-input" id="edit-label-${groupIdx}" value="${escHtml(entry.label)}"></td>
     <td><input class="parts-edit-input parts-edit-price" id="edit-price-${groupIdx}" type="number" value="${entry.price}" min="0" step="1"></td>
     <td><input class="parts-edit-input" id="edit-req-${groupIdx}" value="${escHtml(entry.requires.join('|'))}" placeholder="Item 1|Item 2"></td>
+    <td><input class="parts-edit-input" id="edit-partnum-${groupIdx}" value="${escHtml(entry.partNumber || '')}" placeholder="Part #"></td>
     <td>
       <div class="parts-row-actions">
         <button class="btn btn-primary parts-save-btn" onclick="savePartsEdit(${groupIdx})">Save</button>
@@ -1248,6 +1263,7 @@ async function savePartsEdit(groupIdx) {
   const newPrice = Number(document.getElementById(`edit-price-${groupIdx}`).value);
   const reqRaw = document.getElementById(`edit-req-${groupIdx}`).value.trim();
   const newRequires = reqRaw ? reqRaw.split('|').map(r => r.trim()).filter(Boolean) : [];
+  const newPartNumber = document.getElementById(`edit-partnum-${groupIdx}`).value.trim();
 
   if (!newLabel || !newCategory) {
     alert('Item name and category cannot be empty.');
@@ -1264,7 +1280,7 @@ async function savePartsEdit(groupIdx) {
   if (oldItemIdx === -1) { renderPartsLibrary(); return; }
 
   if (newCategory === origCategory) {
-    cats[oldCatIdx].items[oldItemIdx] = { label: newLabel, price: newPrice, requires: newRequires };
+    cats[oldCatIdx].items[oldItemIdx] = { label: newLabel, price: newPrice, requires: newRequires, partNumber: newPartNumber };
   } else {
     cats[oldCatIdx].items.splice(oldItemIdx, 1);
     if (cats[oldCatIdx].items.length === 0) cats.splice(oldCatIdx, 1);
@@ -1273,7 +1289,7 @@ async function savePartsEdit(groupIdx) {
       targetCat = { category: newCategory, items: [] };
       cats.push(targetCat);
     }
-    targetCat.items.push({ label: newLabel, price: newPrice, requires: newRequires });
+    targetCat.items.push({ label: newLabel, price: newPrice, requires: newRequires, partNumber: newPartNumber });
   }
 
   await saveAllToLocalStore();
@@ -1286,4 +1302,84 @@ async function savePartsEdit(groupIdx) {
 
   renderPartsLibrary();
   setOptionsStatus(`Saved "${newLabel}" in ${origCompany}.`);
+}
+
+// ── Leads ──────────────────────────────────────────────────────────────────
+
+function setupLeads() {
+  document.getElementById('refresh-leads-btn').addEventListener('click', loadLeadsFromServer);
+  document.getElementById('clear-leads-btn').addEventListener('click', async () => {
+    if (!confirm('Delete all leads? This cannot be undone.')) return;
+    try {
+      const all = await fetch(`${serverUrl}/api/leads`).then(r => r.json());
+      await Promise.all(all.map(l =>
+        fetch(`${serverUrl}/api/leads/${l.id}`, { method: 'DELETE' })
+      ));
+      displayLeads([]);
+    } catch {
+      alert('Failed to clear leads. Check server connection.');
+    }
+  });
+}
+
+async function loadLeadsFromServer() {
+  const tbody = document.getElementById('leads-tbody');
+  tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:2rem;color:#999;">Loading…</td></tr>';
+  try {
+    const res = await fetch(`${serverUrl}/api/leads`);
+    if (!res.ok) throw new Error('Bad response');
+    const data = await res.json();
+    displayLeads(data);
+  } catch {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:2rem;color:#c0392b;">Could not load leads — check server connection.</td></tr>';
+  }
+}
+
+function displayLeads(leadsData) {
+  const tbody = document.getElementById('leads-tbody');
+
+  if (!leadsData.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:2rem;color:#999;">No leads yet.</td></tr>';
+    return;
+  }
+
+  const sorted = [...leadsData].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+  tbody.innerHTML = sorted.map(lead => {
+    const date = new Date(lead.createdAt).toLocaleString('en-US', {
+      month: 'short', day: 'numeric', year: 'numeric',
+      hour: 'numeric', minute: '2-digit', hour12: true,
+    });
+    const source = lead.source === 'estimate' ? 'Estimate' : 'Contact';
+    const total = lead.total != null ? `$${Number(lead.total).toLocaleString('en-US')}` : '—';
+    return `
+      <tr>
+        <td>${date}</td>
+        <td>${escapeHtml(lead.name)}</td>
+        <td>${escapeHtml(lead.phone)}</td>
+        <td>${lead.email ? escapeHtml(lead.email) : '—'}</td>
+        <td>${source}</td>
+        <td>${total}</td>
+        <td>
+          <button class="btn btn-danger btn-sm" onclick="deleteLead('${lead.id}')">Delete</button>
+        </td>
+      </tr>`;
+  }).join('');
+}
+
+async function deleteLead(id) {
+  try {
+    await fetch(`${serverUrl}/api/leads/${id}`, { method: 'DELETE' });
+    loadLeadsFromServer();
+  } catch {
+    alert('Failed to delete lead.');
+  }
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
