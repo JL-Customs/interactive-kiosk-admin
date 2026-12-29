@@ -1,6 +1,6 @@
 // Admin Dashboard Script
 
-const DEFAULT_SERVER_URL = 'https://interactive-monitor-thing.onrender.com';
+const DEFAULT_SERVER_URL = 'https://interactive-kiosk.onrender.com';
 let serverUrl = getInitialServerUrl();
 let rotationInterval = localStorage.getItem('rotationInterval') || 5;
 let allPhotos = [];
