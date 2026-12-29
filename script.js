@@ -12,7 +12,36 @@ function normalizeServerUrl(url) {
 }
 
 function getInitialServerUrl() {
-  return DEFAULT_SERVER_URL;
+  return localStorage.getItem('adminServerUrl') || DEFAULT_SERVER_URL;
+}
+
+// Turns what was typed into a clean server address, or null if it isn't one.
+// The admin password is sent to this address, so it has to be https (plain
+// http is allowed only for a server running on this computer).
+function parseServerUrl(text) {
+  let value = normalizeServerUrl(text);
+  if (!value) return DEFAULT_SERVER_URL;
+  if (/\s/.test(value)) return null;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) value = `https://${value}`;
+  try {
+    const url = new URL(value);
+    const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+// True if a kiosk server answers there. A sleeping server can take a minute.
+async function isKioskServer(url) {
+  try {
+    const res = await fetch(`${url}/api/settings`, { signal: AbortSignal.timeout(75000) });
+    if (!res.ok) return false;
+    return 'rotationInterval' in await res.json();
+  } catch {
+    return false;
+  }
 }
 
 // ── Admin password ─────────────────────────────────────────────────────────
@@ -92,10 +121,6 @@ function askForPassword() {
 
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', () => {
-  // Enforce a single remote endpoint across app restarts.
-  localStorage.setItem('galleryServerUrl', DEFAULT_SERVER_URL);
-  localStorage.setItem('serverUrl', DEFAULT_SERVER_URL);
-  serverUrl = DEFAULT_SERVER_URL;
   setupNavigation();
   setupLeads();
   setupUploadArea();
@@ -521,20 +546,48 @@ function setupSettings() {
   const rotationIntervalInput = document.getElementById('rotation-interval');
   const saveBtn = document.getElementById('save-settings-btn');
 
-  serverUrlInput.value = DEFAULT_SERVER_URL;
-  serverUrlInput.readOnly = true;
+  serverUrlInput.value = serverUrl;
   rotationIntervalInput.value = rotationInterval;
 
   saveBtn.addEventListener('click', async () => {
-    serverUrl = DEFAULT_SERVER_URL;
-    rotationInterval = rotationIntervalInput.value;
+    const newServerUrl = parseServerUrl(serverUrlInput.value);
+    if (!newServerUrl) {
+      alert('That server address is not valid. It should look like https://api.example.com');
+      return;
+    }
+    const serverChanged = newServerUrl !== serverUrl;
+    if (serverChanged) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Checking server...';
+      const found = await isKioskServer(newServerUrl);
+      saveBtn.disabled = false;
+      saveBtn.textContent = 'Save Settings';
+      if (!found) {
+        alert(`No kiosk server answered at ${newServerUrl}. The server address was not changed.`);
+        return;
+      }
+    }
 
-    localStorage.setItem('galleryServerUrl', DEFAULT_SERVER_URL);
-    localStorage.setItem('serverUrl', DEFAULT_SERVER_URL);
+    rotationInterval = rotationIntervalInput.value;
     localStorage.setItem('rotationInterval', rotationInterval);
 
     if (window.localStore) {
       await window.localStore.saveSettings({ rotationInterval: Number(rotationInterval) }).catch(() => {});
+    }
+
+    if (serverChanged) {
+      // Forget the old server's password so it is never sent to the new one,
+      // then start again: signing in uploads this computer's saved data there.
+      try {
+        await window.localStore?.saveAdminPassword?.('');
+      } catch {
+        alert('Could not clear the saved password. The server address was not changed.');
+        return;
+      }
+      localStorage.setItem('adminServerUrl', newServerUrl);
+      alert(`Now using ${newServerUrl}. Sign in with that server's admin password.`);
+      location.reload();
+      return;
     }
 
     try {
