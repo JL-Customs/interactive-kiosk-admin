@@ -12,4 +12,5 @@ contextBridge.exposeInMainWorld('localStore', {
   loadEstimateOptions:  ()           => ipcRenderer.invoke('store:load-estimate-options'),
   saveAdminPassword:    (password)   => ipcRenderer.invoke('store:save-admin-password', password),
   loadAdminPassword:    ()           => ipcRenderer.invoke('store:load-admin-password'),
+  saveReceiptPdf:       (html, filename) => ipcRenderer.invoke('receipt:save-pdf', { html, filename }),
 });

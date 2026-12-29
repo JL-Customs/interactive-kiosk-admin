@@ -1511,6 +1511,7 @@ async function savePartsEdit(groupIdx) {
 // ── Leads ──────────────────────────────────────────────────────────────────
 
 function setupLeads() {
+  setupQuotePopup();
   document.getElementById('refresh-leads-btn').addEventListener('click', loadLeadsFromServer);
   document.getElementById('clear-leads-btn').addEventListener('click', async () => {
     if (!confirm('Delete all leads? This cannot be undone.')) return;
@@ -1544,8 +1545,11 @@ async function loadLeadsFromServer() {
   }
 }
 
+let shownLeads = [];
+
 function displayLeads(leadsData) {
   const tbody = document.getElementById('leads-tbody');
+  shownLeads = leadsData;
 
   if (!leadsData.length) {
     tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:2rem;color:#999;">No leads yet.</td></tr>';
@@ -1572,10 +1576,57 @@ function displayLeads(leadsData) {
         <td>${source}</td>
         <td>${total}</td>
         <td>
+          ${lead.items?.length ? `<button class="btn btn-primary btn-sm" onclick="openQuote('${lead.id}')">View Quote</button>` : ''}
           <button class="btn btn-danger btn-sm" onclick="deleteLead('${lead.id}')">Delete</button>
         </td>
       </tr>`;
   }).join('');
+}
+
+// ── Quote popup ────────────────────────────────────────────────
+let openLead = null;
+
+function openQuote(id) {
+  openLead = shownLeads.find(l => l.id === id);
+  if (!openLead) return;
+  document.getElementById('quote-title').textContent = `Quote for ${openLead.name}`;
+  document.getElementById('quote-status').textContent = '';
+  document.getElementById('quote-frame').srcdoc = buildReceiptHtml(openLead);
+  document.getElementById('quote-overlay').classList.add('open');
+  document.getElementById('quote-close-btn').focus();
+}
+
+function closeQuote() {
+  document.getElementById('quote-overlay').classList.remove('open');
+  document.getElementById('quote-frame').srcdoc = '';
+  openLead = null;
+}
+
+async function saveQuotePdf() {
+  const btn = document.getElementById('quote-pdf-btn');
+  const status = document.getElementById('quote-status');
+  btn.disabled = true;
+  status.textContent = '';
+  try {
+    const name = `Quote ${openLead.quote?.number || ''} ${openLead.name}`.replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim();
+    const saved = await window.localStore.saveReceiptPdf(buildReceiptHtml(openLead), `${name}.pdf`);
+    if (saved) status.textContent = 'Saved.';
+  } catch (err) {
+    console.error('Save PDF:', err);
+    status.textContent = 'Could not save the PDF. If it is open, close it and try again.';
+  }
+  btn.disabled = false;
+}
+
+function setupQuotePopup() {
+  document.getElementById('quote-close-btn').addEventListener('click', closeQuote);
+  document.getElementById('quote-pdf-btn').addEventListener('click', saveQuotePdf);
+  document.getElementById('quote-overlay').addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeQuote();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && openLead) closeQuote();
+  });
 }
 
 async function deleteLead(id) {

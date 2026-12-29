@@ -144,6 +144,33 @@ ipcMain.handle('store:load-admin-password', () => {
   catch { return null; }
 });
 
+// Saves a quote receipt as a PDF, wherever the person chooses. Resolves to
+// true once saved, or false if they cancel.
+ipcMain.handle('receipt:save-pdf', async (event, { html, filename }) => {
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    defaultPath: path.join(app.getPath('documents'), filename),
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  });
+  if (canceled || !filePath) return false;
+
+  const temp = path.join(app.getPath('temp'), `jl-receipt-${Date.now()}.html`);
+  const win = new BrowserWindow({ show: false, webPreferences: { javascript: false } });
+  try {
+    fs.writeFileSync(temp, html);
+    await win.loadFile(temp);
+    const pdf = await win.webContents.printToPDF({
+      pageSize: 'Letter',
+      printBackground: true,
+      margins: { top: 0.25, bottom: 0.25, left: 0.25, right: 0.25 },
+    });
+    fs.writeFileSync(filePath, pdf);
+    return true;
+  } finally {
+    win.destroy();
+    fs.rmSync(temp, { force: true });
+  }
+});
+
 // ── App lifecycle ──────────────────────────────────────────────
 
 app.on('ready', () => {
