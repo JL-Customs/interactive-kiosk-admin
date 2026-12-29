@@ -585,6 +585,34 @@ section h2 {
   border-bottom: 1px solid #ddd;
 }
 
+.category-quantity-row td {
+  padding: 0.5rem 0.75rem;
+  background: #f6f6f6;
+  border-bottom: 1px solid #ddd;
+  font-size: 0.9rem;
+}
+
+.opt-quantity-label,
+.opt-max-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-right: 2rem;
+  cursor: pointer;
+}
+
+.opt-max-label[hidden] {
+  display: none;
+}
+
+.opt-max-input {
+  width: 100px;
+  padding: 0.4rem;
+  border: 1px solid #ccc;
+  border-radius: 3px;
+  font-size: 0.9rem;
+}
+
 .category-item-row td {
   padding: 0.5rem 0.75rem 0.5rem 1.5rem;
   border-bottom: 1px solid #f0f0f0;
@@ -790,4 +818,38 @@ section h2 {
   outline: none;
   border-color: #0066cc;
   box-shadow: 0 0 0 2px rgba(0, 102, 204, 0.1);
+}
+
+/* ── Admin sign-in ── */
+.login-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.login-overlay.open {
+  display: flex;
+}
+
+.login-box {
+  width: 340px;
+  padding: 2rem;
+  background: #fff;
+  border-radius: 6px;
+}
+
+.login-box input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.login-error {
+  min-height: 1.4em;
+  margin: 0.5rem 0;
+  color: #c0392b;
+  font-size: 0.9rem;
 }

@@ -10,4 +10,6 @@ contextBridge.exposeInMainWorld('localStore', {
   loadSettings:         ()           => ipcRenderer.invoke('store:load-settings'),
   saveEstimateOptions:  (options)    => ipcRenderer.invoke('store:save-estimate-options', options),
   loadEstimateOptions:  ()           => ipcRenderer.invoke('store:load-estimate-options'),
+  saveAdminPassword:    (password)   => ipcRenderer.invoke('store:save-admin-password', password),
+  loadAdminPassword:    ()           => ipcRenderer.invoke('store:load-admin-password'),
 });

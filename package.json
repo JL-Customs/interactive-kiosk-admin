@@ -1,6 +1,6 @@
 {
   "name": "interactive-kiosk-admin",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "description": "Admin interface for JL Customs interactive kiosk",
   "main": "main.js",
   "scripts": {
@@ -10,9 +10,9 @@
     "dist": "dotenv -- electron-builder --publish always"
   },
   "devDependencies": {
-    "electron": "^27.0.0",
-    "electron-builder": "^24.0.0",
-    "dotenv-cli": "^7.0.0"
+    "dotenv-cli": "^7.0.0",
+    "electron": "^27.3.11",
+    "electron-builder": "^24.0.0"
   },
   "dependencies": {
     "electron-updater": "^6.0.0"
@@ -42,5 +42,5 @@
       "owner": "JL-Customs",
       "repo": "interactive-kiosk-admin"
     }
-}
+  }
 }

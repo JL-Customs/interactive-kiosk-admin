@@ -15,6 +15,81 @@ function getInitialServerUrl() {
   return DEFAULT_SERVER_URL;
 }
 
+// ── Admin password ─────────────────────────────────────────────────────────
+// Every server request goes through apiFetch. If the server asks for the
+// password, the request waits for sign-in and is then sent again, so nothing
+// (such as the startup sync) is lost.
+let adminPassword = null;
+let signInPromise = null;
+const savedPasswordReady = window.localStore?.loadAdminPassword
+  ? window.localStore.loadAdminPassword().catch(() => null)
+  : Promise.resolve(null);
+
+function sendWithPassword(url, options, password) {
+  const headers = { ...(options.headers || {}) };
+  if (password) headers.Authorization = `Bearer ${encodeURIComponent(password)}`;
+  return fetch(url, { ...options, headers });
+}
+
+async function apiFetch(url, options = {}) {
+  if (adminPassword === null) {
+    const saved = await savedPasswordReady;
+    if (adminPassword === null) adminPassword = saved || '';
+  }
+  let used = adminPassword;
+  let res = await sendWithPassword(url, options, used);
+  while (res.status === 401) {
+    // Another request may have signed in already while this one was in flight.
+    if (adminPassword === used) await askForPassword();
+    used = adminPassword;
+    res = await sendWithPassword(url, options, used);
+  }
+  return res;
+}
+
+function askForPassword() {
+  if (signInPromise) return signInPromise;
+  signInPromise = new Promise((resolve) => {
+    const overlay = document.getElementById('login-overlay');
+    const form = document.getElementById('login-form');
+    const input = document.getElementById('login-password');
+    const errorEl = document.getElementById('login-error');
+    const btn = document.getElementById('login-btn');
+    input.value = '';
+    errorEl.textContent = '';
+    overlay.classList.add('open');
+    input.focus();
+
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const password = input.value.trim();
+      if (!password) { errorEl.textContent = 'Enter the admin password.'; return; }
+      btn.disabled = true;
+      errorEl.textContent = '';
+      try {
+        const res = await sendWithPassword(`${serverUrl}/api/admin/check`, {}, password);
+        if (res.ok) {
+          adminPassword = password;
+          window.localStore?.saveAdminPassword?.(password).catch(() => {});
+          overlay.classList.remove('open');
+          signInPromise = null;
+          resolve();
+        } else if (res.status === 401) {
+          errorEl.textContent = 'Wrong password.';
+          input.select();
+        } else {
+          const data = await res.json().catch(() => ({}));
+          errorEl.textContent = data.error || 'The server returned an error.';
+        }
+      } catch {
+        errorEl.textContent = 'Could not reach the server. Try again.';
+      }
+      btn.disabled = false;
+    };
+  });
+  return signInPromise;
+}
+
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', () => {
   // Enforce a single remote endpoint across app restarts.
@@ -161,7 +236,7 @@ async function uploadFiles() {
       `;
       uploadProgress.appendChild(progressItem);
 
-      const response = await fetch(`${serverUrl}/api/upload`, {
+      const response = await apiFetch(`${serverUrl}/api/upload`, {
         method: 'POST',
         body: formData
       });
@@ -190,7 +265,7 @@ async function uploadFiles() {
 
 async function loadPhotos() {
   try {
-    const response = await fetch(`${serverUrl}/api/photos`);
+    const response = await apiFetch(`${serverUrl}/api/photos`);
     if (response.ok) {
       allPhotos = await response.json();
       localStorage.setItem('cachedPhotos', JSON.stringify(allPhotos));
@@ -260,14 +335,14 @@ async function syncLocalStoreToServer(localPhotos) {
       const formData = new FormData();
       formData.append('file', blob, local.name);
 
-      const res = await fetch(`${serverUrl}/api/upload`, { method: 'POST', body: formData });
+      const res = await apiFetch(`${serverUrl}/api/upload`, { method: 'POST', body: formData });
       if (!res.ok) continue;
 
       const { photo: serverPhoto } = await res.json();
 
       // Restore active state if it was false
       if (local.active === false) {
-        await fetch(`${serverUrl}/api/photos/${serverPhoto.id}`, {
+        await apiFetch(`${serverUrl}/api/photos/${serverPhoto.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ active: false }),
@@ -283,7 +358,7 @@ async function syncLocalStoreToServer(localPhotos) {
   // Restore order on server
   if (updatedLocals.length > 1) {
     const orderArray = updatedLocals.map(p => p.serverId);
-    await fetch(`${serverUrl}/api/photos/reorder`, {
+    await apiFetch(`${serverUrl}/api/photos/reorder`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ order: orderArray }),
@@ -303,7 +378,7 @@ async function pushLocalSettingsToServer() {
   try {
     const settings = await window.localStore.loadSettings();
     if (!settings) return;
-    await fetch(`${serverUrl}/api/settings`, {
+    await apiFetch(`${serverUrl}/api/settings`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(settings),
@@ -409,7 +484,7 @@ function displayPhotos(photos) {
 
 async function loadSettingsFromServer() {
   try {
-    const response = await fetch(`${serverUrl}/api/settings`);
+    const response = await apiFetch(`${serverUrl}/api/settings`);
     if (!response.ok) return;
     const data = await response.json();
     const interval = Number(data.rotationInterval);
@@ -425,7 +500,7 @@ async function loadSettingsFromServer() {
 
 async function checkServerStatus() {
   try {
-    const response = await fetch(`${serverUrl}/api/health`);
+    const response = await apiFetch(`${serverUrl}/api/health`);
     const statusEl = document.getElementById('server-status');
     if (response.ok) {
       statusEl.textContent = 'Online';
@@ -463,7 +538,7 @@ function setupSettings() {
     }
 
     try {
-      await fetch(`${serverUrl}/api/settings`, {
+      await apiFetch(`${serverUrl}/api/settings`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ rotationInterval: Number(rotationInterval) })
@@ -539,7 +614,7 @@ function setupActiveToggle(photoId) {
     toggle.addEventListener('change', async (e) => {
       const isActive = e.target.checked;
       try {
-        const response = await fetch(`${serverUrl}/api/photos/${photoId}`, {
+        const response = await apiFetch(`${serverUrl}/api/photos/${photoId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ active: isActive })
@@ -566,7 +641,7 @@ async function deleteSelectedPhotos() {
 
   for (const photoId of selectedPhotos) {
     try {
-      await fetch(`${serverUrl}/api/photos/${photoId}`, { method: 'DELETE' });
+      await apiFetch(`${serverUrl}/api/photos/${photoId}`, { method: 'DELETE' });
       await deleteFromLocalStore(photoId);
     } catch (error) {
       console.error(`Error deleting photo ${photoId}:`, error);
@@ -580,7 +655,7 @@ async function deleteSelectedPhotos() {
 async function deletePhotoSingle(photoId) {
   if (!confirm('Delete this photo?')) return;
   try {
-    await fetch(`${serverUrl}/api/photos/${photoId}`, { method: 'DELETE' });
+    await apiFetch(`${serverUrl}/api/photos/${photoId}`, { method: 'DELETE' });
     await deleteFromLocalStore(photoId);
     loadPhotos();
   } catch (error) {
@@ -625,7 +700,7 @@ async function updatePhotoOrder() {
     .map(([id]) => id);
 
   try {
-    await fetch(`${serverUrl}/api/photos/reorder`, {
+    await apiFetch(`${serverUrl}/api/photos/reorder`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ order: orderArray })
@@ -839,11 +914,12 @@ function parseAndLoadCsv(file) {
   reader.onload = async (e) => {
     const parsed = parseCsvText(e.target.result);
     if (parsed.length === 0) { setOptionsStatus(`No valid rows found in ${file.name}.`); return; }
+    keepCategorySettings(parsed, estimateOptionsByCompany[company]);
     estimateOptionsByCompany[company] = parsed;
     switchToCompany(company);
     await saveAllToLocalStore();
     try {
-      await fetch(`${serverUrl}/api/estimate-options/${encodeURIComponent(company)}`, {
+      await apiFetch(`${serverUrl}/api/estimate-options/${encodeURIComponent(company)}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ options: parsed }),
       });
@@ -861,12 +937,13 @@ function parseAndLoadCsvAuto(file) {
   reader.onload = async (e) => {
     const parsed = parseCsvText(e.target.result);
     if (parsed.length === 0) return;
+    keepCategorySettings(parsed, estimateOptionsByCompany[company]);
     estimateOptionsByCompany[company] = parsed;
     renderCompanyList();
     if (company === currentCompany) { estimateOptions = parsed; renderOptionsTable(); }
     await saveAllToLocalStore();
     try {
-      await fetch(`${serverUrl}/api/estimate-options/${encodeURIComponent(company)}`, {
+      await apiFetch(`${serverUrl}/api/estimate-options/${encodeURIComponent(company)}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ options: parsed }),
       });
@@ -875,6 +952,19 @@ function parseAndLoadCsvAuto(file) {
     setOptionsStatus(`${isReplace ? 'Replaced' : 'Imported'} ${total} item(s) from ${file.name}.`);
   };
   reader.readAsText(file);
+}
+
+// CSV files only hold the parts. When one replaces a company, keep the settings
+// already chosen for categories of the same name.
+function keepCategorySettings(parsed, existing) {
+  parsed.forEach(cat => {
+    const old = (existing || []).find(c => c.category === cat.category);
+    if (!old) return;
+    ['type', 'allowQuantity', 'maxQuantity'].forEach(key => {
+      if (old[key] !== undefined) cat[key] = old[key];
+    });
+  });
+  return parsed;
 }
 
 function syncOptionsFromInputs() {
@@ -905,6 +995,17 @@ function syncOptionsFromInputs() {
     const c = Number(input.dataset.cat);
     if (estimateOptions[c]) estimateOptions[c].type = input.value;
   });
+  document.querySelectorAll('.opt-quantity-check').forEach(input => {
+    const cat = estimateOptions[Number(input.dataset.cat)];
+    if (cat) cat.allowQuantity = input.checked;
+  });
+  document.querySelectorAll('.opt-max-input').forEach(input => {
+    const cat = estimateOptions[Number(input.dataset.cat)];
+    if (!cat) return;
+    const max = Math.floor(Number(input.value));
+    if (max >= 1) cat.maxQuantity = max;
+    else delete cat.maxQuantity; // blank = no limit
+  });
 }
 
 function renderOptionsTable() {
@@ -931,6 +1032,18 @@ function renderOptionsTable() {
         <td></td>
         <td>
           <button class="btn-delete-single" onclick="removeCategory(${catIdx})">Remove Category</button>
+        </td>
+      </tr>
+      <tr class="category-quantity-row">
+        <td colspan="5">
+          <label class="opt-quantity-label">
+            <input type="checkbox" class="opt-quantity-check" data-cat="${catIdx}"${cat.allowQuantity ? ' checked' : ''} onchange="toggleQuantity(${catIdx})">
+            Allow more than one of each part
+          </label>
+          <label class="opt-max-label"${cat.allowQuantity ? '' : ' hidden'}>
+            Max parts in this category
+            <input type="number" class="opt-max-input" data-cat="${catIdx}" value="${cat.maxQuantity || ''}" min="1" step="1" placeholder="No limit">
+          </label>
         </td>
       </tr>
     `;
@@ -964,6 +1077,11 @@ function escHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function toggleQuantity(catIdx) {
+  syncOptionsFromInputs();
+  renderOptionsTable();
 }
 
 function addCategory() {
@@ -1062,7 +1180,7 @@ async function saveAllToLocalStore() {
 async function loadAllEstimateOptions() {
   // Load from server
   try {
-    const res = await fetch(`${serverUrl}/api/estimate-options`);
+    const res = await apiFetch(`${serverUrl}/api/estimate-options`);
     if (res.ok) {
       const data = await res.json();
       if (data && typeof data === 'object' && !Array.isArray(data)) {
@@ -1097,7 +1215,7 @@ async function pushAllToServer() {
   if (!local || typeof local !== 'object' || Array.isArray(local)) return;
   for (const [company, opts] of Object.entries(local)) {
     if (!opts || opts.length === 0) continue;
-    fetch(`${serverUrl}/api/estimate-options/${encodeURIComponent(company)}`, {
+    apiFetch(`${serverUrl}/api/estimate-options/${encodeURIComponent(company)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ options: opts }),
     }).catch(() => {});
@@ -1117,7 +1235,7 @@ async function saveEstimateOptions() {
   renderCompanyList();
 
   try {
-    const res = await fetch(`${serverUrl}/api/estimate-options/${encodeURIComponent(currentCompany)}`, {
+    const res = await apiFetch(`${serverUrl}/api/estimate-options/${encodeURIComponent(currentCompany)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ options: valid }),
     });
@@ -1380,7 +1498,7 @@ async function savePartsEdit(groupIdx) {
 
   await saveAllToLocalStore();
   try {
-    await fetch(`${serverUrl}/api/estimate-options/${encodeURIComponent(origCompany)}`, {
+    await apiFetch(`${serverUrl}/api/estimate-options/${encodeURIComponent(origCompany)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ options: cats }),
     });
@@ -1397,9 +1515,9 @@ function setupLeads() {
   document.getElementById('clear-leads-btn').addEventListener('click', async () => {
     if (!confirm('Delete all leads? This cannot be undone.')) return;
     try {
-      const all = await fetch(`${serverUrl}/api/leads`).then(r => r.json());
+      const all = await apiFetch(`${serverUrl}/api/leads`).then(r => r.json());
       await Promise.all(all.map(l =>
-        fetch(`${serverUrl}/api/leads/${l.id}`, { method: 'DELETE' })
+        apiFetch(`${serverUrl}/api/leads/${l.id}`, { method: 'DELETE' })
       ));
       displayLeads([]);
     } catch {
@@ -1410,14 +1528,19 @@ function setupLeads() {
 
 async function loadLeadsFromServer() {
   const tbody = document.getElementById('leads-tbody');
-  tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:2rem;color:#999;">Loading…</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:2rem;color:#999;">Loading…</td></tr>';
   try {
-    const res = await fetch(`${serverUrl}/api/leads`);
+    const res = await apiFetch(`${serverUrl}/api/leads`);
+    if (res.status === 503 || res.status === 429) {
+      const data = await res.json().catch(() => ({}));
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:2rem;color:#c0392b;">${escapeHtml(data.error || 'The server is unavailable.')}</td></tr>`;
+      return;
+    }
     if (!res.ok) throw new Error('Bad response');
     const data = await res.json();
     displayLeads(data);
   } catch {
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:2rem;color:#c0392b;">Could not load leads - check server connection.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:2rem;color:#c0392b;">Could not load leads - check server connection.</td></tr>';
   }
 }
 
@@ -1425,7 +1548,7 @@ function displayLeads(leadsData) {
   const tbody = document.getElementById('leads-tbody');
 
   if (!leadsData.length) {
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:2rem;color:#999;">No leads yet.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:2rem;color:#999;">No leads yet.</td></tr>';
     return;
   }
 
@@ -1436,7 +1559,8 @@ function displayLeads(leadsData) {
       month: 'short', day: 'numeric', year: 'numeric',
       hour: 'numeric', minute: '2-digit', hour12: true,
     });
-    const source = lead.source === 'estimate' ? 'Estimate' : 'Contact';
+    const callLabel = { answered: 'video call', missed: 'missed call', cancelled: 'hung up' }[lead.call];
+    const source = (lead.source === 'estimate' ? 'Estimate' : 'Contact') + (callLabel ? ` (${callLabel})` : '');
     const total = lead.total != null ? `$${Number(lead.total).toLocaleString('en-US')}` : '-';
     return `
       <tr>
@@ -1444,6 +1568,7 @@ function displayLeads(leadsData) {
         <td>${escapeHtml(lead.name)}</td>
         <td>${escapeHtml(lead.phone)}</td>
         <td>${lead.email ? escapeHtml(lead.email) : '-'}</td>
+        <td>${lead.company ? escapeHtml(lead.company) : '-'}</td>
         <td>${source}</td>
         <td>${total}</td>
         <td>
@@ -1455,7 +1580,7 @@ function displayLeads(leadsData) {
 
 async function deleteLead(id) {
   try {
-    await fetch(`${serverUrl}/api/leads/${id}`, { method: 'DELETE' });
+    await apiFetch(`${serverUrl}/api/leads/${id}`, { method: 'DELETE' });
     loadLeadsFromServer();
   } catch {
     alert('Failed to delete lead.');

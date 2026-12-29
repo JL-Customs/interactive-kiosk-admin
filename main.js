@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { autoUpdater } = require('electron-updater');
@@ -37,6 +37,7 @@ let storeFilesDir;
 let storeMetadataFile;
 let storeSettingsFile;
 let storeEstimateOptionsFile;
+let storeAdminPasswordFile;
 
 function setupStore() {
   storeDir = path.join(app.getPath('userData'), 'photo-store');
@@ -44,6 +45,7 @@ function setupStore() {
   storeMetadataFile = path.join(storeDir, 'metadata.json');
   storeSettingsFile = path.join(storeDir, 'settings.json');
   storeEstimateOptionsFile = path.join(storeDir, 'estimate-options.json');
+  storeAdminPasswordFile = path.join(storeDir, 'admin-password.bin');
   fs.mkdirSync(storeFilesDir, { recursive: true });
 }
 
@@ -126,6 +128,19 @@ ipcMain.handle('store:load-estimate-options', () => {
   if (!fs.existsSync(storeEstimateOptionsFile)) return [];
   try { return JSON.parse(fs.readFileSync(storeEstimateOptionsFile, 'utf8')); }
   catch { return []; }
+});
+
+// The admin password is encrypted with the Windows account's own key. If that
+// isn't available it is not saved, and the app asks again next time.
+ipcMain.handle('store:save-admin-password', (event, password) => {
+  if (!safeStorage.isEncryptionAvailable()) return;
+  fs.writeFileSync(storeAdminPasswordFile, safeStorage.encryptString(String(password)));
+});
+
+ipcMain.handle('store:load-admin-password', () => {
+  if (!fs.existsSync(storeAdminPasswordFile)) return null;
+  try { return safeStorage.decryptString(fs.readFileSync(storeAdminPasswordFile)); }
+  catch { return null; }
 });
 
 // ── App lifecycle ──────────────────────────────────────────────
