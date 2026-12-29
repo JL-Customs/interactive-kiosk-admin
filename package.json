@@ -1,6 +1,6 @@
 {
   "name": "interactive-kiosk-admin",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Admin interface for JL Customs interactive kiosk",
   "main": "main.js",
   "scripts": {
@@ -30,6 +30,7 @@
       "!node_modules/.cache/**"
     ],
     "win": {
+      "icon": "icon.ico",
       "target": "nsis",
       "artifactName": "${productName}-Setup-${version}.${ext}"
     },
